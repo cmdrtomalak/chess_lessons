@@ -1,0 +1,1300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WASM Chess</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #2c2c2c;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            color: white;
+        }
+
+        #game-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        canvas {
+            box-shadow: 0 0 20px rgba(0,0,0,0.5);
+            cursor: pointer;
+        }
+
+        #ui-overlay {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(40, 40, 40, 0.95);
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            z-index: 100;
+            transition: opacity 0.3s, transform 0.3s;
+        }
+
+        #ui-overlay.hidden {
+            opacity: 0;
+            transform: translateY(-20px);
+            pointer-events: none;
+        }
+
+        /* Lesson Specific UI */
+        #lesson-dialog {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            /* transform: translateX(-50%);  <-- controlled by JS for centering now, but initial CSS needs it? 
+               Actually, startLesson resets it.
+               But initial CSS state matters for first render before JS touches it? 
+               JS sets left/top/bottom on startLesson. */
+            transform: translateX(-50%); 
+            
+            background: rgba(30, 30, 30, 0.95);
+            padding: 0;
+            border-radius: 8px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.5);
+            
+            /* Sizing changes */
+            max-width: 600px; 
+            width: fit-content;
+            min-width: 320px;
+            
+            color: white;
+            text-align: center;
+            z-index: 95;
+            border: 1px solid #444;
+            transition: all 0.3s ease;
+            overflow: hidden;
+        }
+
+        #lesson-dialog.hidden {
+            opacity: 0;
+            transform: translate(-50%, 20px);
+            pointer-events: none;
+        }
+
+        #lesson-dialog h3 {
+            margin: 0;
+            padding: 10px;
+            background: #4a90e2;
+            color: white;
+            cursor: move;
+            font-size: 1.1rem;
+            user-select: none; /* Prevent text selection while dragging */
+            border-bottom: 1px solid #357abd;
+        }
+        
+        #lesson-text {
+            padding: 15px 20px;
+            margin: 0;
+        }
+
+        #btn-restart-lesson {
+            background-color: #777;
+            padding: 8px 12px;
+            font-size: 16px;
+        }
+        #btn-restart-lesson:hover {
+            background-color: #888;
+        }
+
+        .lesson-nav {
+            margin-top: 0;
+            padding: 0 20px 20px 20px;
+            display: flex;
+            justify-content: center;
+            gap: 10px;
+        }
+
+        #lesson-list {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+            /* Center the buttons if they are not full width */
+            align-items: center; 
+        }
+
+        .lesson-btn {
+            background-color: #555;
+            margin: 2px;
+            
+            /* Sizing changes */
+            width: fit-content;
+            min-width: 200px; /* Minimum comfortable width */
+            max-width: 100%;
+            padding: 8px 20px;
+            
+            text-align: center; /* Center text since button isn't full width */
+            border-radius: 4px; /* Slight rounding looks better on loose buttons */
+        }
+        
+        .lesson-btn:hover {
+            background-color: #666;
+        }
+
+        #btn-toggle-menu {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            z-index: 90;
+            background: rgba(40, 40, 40, 0.8);
+            width: 40px;
+            height: 40px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 20px;
+            border-radius: 50%;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+        }
+
+        .overlay-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 5px;
+        }
+
+        .overlay-header h2 {
+            margin: 0;
+            font-size: 1.2rem;
+        }
+
+        #btn-close-menu {
+            background: transparent;
+            color: #aaa;
+            padding: 4px;
+            font-size: 16px;
+            width: auto;
+            min-width: unset;
+        }
+
+        #btn-close-menu:hover {
+            color: white;
+            background: rgba(255,255,255,0.1);
+        }
+
+        button {
+            background-color: #4a90e2;
+            color: white;
+            border: none;
+            padding: 8px 12px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: background 0.2s;
+        }
+
+        button:hover {
+            background-color: #357abd;
+        }
+
+        button:active {
+            transform: translateY(1px);
+        }
+
+        select {
+            background-color: #333;
+            color: white;
+            border: 1px solid #555;
+            padding: 6px;
+            border-radius: 4px;
+        }
+
+        .status {
+            margin-top: 10px;
+            font-weight: bold;
+            color: #eee;
+        }
+
+        #move-history {
+            margin-top: 15px;
+            max-height: 200px;
+            overflow-y: auto;
+            font-size: 12px;
+            border-top: 1px solid #555;
+            padding-top: 5px;
+        }
+
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <canvas id="chess-board"></canvas>
+    
+    <button id="btn-toggle-menu" title="Toggle Menu">☰</button>
+
+    <div id="lesson-dialog" class="hidden">
+        <h3 id="lesson-title">Lesson Title</h3>
+        <p id="lesson-text">Lesson description goes here...</p>
+        <div class="lesson-nav">
+            <button id="btn-restart-lesson" title="Restart this lesson">↺</button>
+            <button id="btn-next-step">Next Step</button>
+        </div>
+    </div>
+
+    <div id="ui-overlay">
+        <div class="overlay-header">
+            <h2>WASM Chess</h2>
+            <button id="btn-close-menu" title="Close">✕</button>
+        </div>
+        <div>
+            <label for="mode">Mode:</label>
+            <select id="mode">
+                <option value="hvh">Human vs Human</option>
+                <option value="hvc" selected>Human vs Computer</option>
+                <option value="lesson">Chess Lessons</option>
+            </select>
+        </div>
+        
+        <div id="lesson-controls" style="display: none;">
+             <label for="lesson-category">Category:</label>
+             <select id="lesson-category">
+                 <option value="basics">Basics & Rules</option>
+                 <option value="openings">Famous Openings</option>
+                 <option value="middlegame" selected>Middlegame Strategy</option>
+                 <option value="endgames">Endgames</option>
+             </select>
+             
+             <label style="margin-top: 10px; display: block;">Select Lesson:</label>
+             <div id="lesson-list">
+                 <!-- Populated by JS -->
+             </div>
+        </div>
+
+        <div id="standard-controls">
+            <div>
+                <label for="difficulty">Difficulty:</label>
+                <select id="difficulty">
+                    <option value="1">Easy</option>
+                    <option value="2" selected>Medium</option>
+                    <option value="3">Hard</option>
+                </select>
+            </div>
+            <button id="btn-new-game">New Game</button>
+            <button id="btn-undo">Undo Move</button>
+        </div>
+        
+        <div class="status" id="status-text">White to move</div>
+    </div>
+</div>
+
+<script type="module">
+    import init, { ChessEngine } from './pkg/wasm_chess.js';
+    import { lessonData } from './js/lessonData.js';
+
+    // --- Audio System (Web Audio API) ---
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    let isSoundEnabled = true;
+
+    const soundBuffers = {};
+
+    function initAudio() {
+        // Resume context on user interaction if suspended
+        if (audioCtx.state === 'suspended') {
+            audioCtx.resume();
+        }
+    }
+
+    // specific sound generators
+    function playTone(freq, type, duration, vol=0.1) {
+        if (!isSoundEnabled) return;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+        gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + duration);
+    }
+
+    function playSound(type) {
+        if (!isSoundEnabled) return;
+        initAudio(); // Ensure context is running
+
+        switch (type) {
+            case 'move':
+                // Short wood-like tap: low sine/triangle
+                playTone(150, 'triangle', 0.1, 0.2);
+                break;
+            case 'capture':
+                // Punchier sound
+                playTone(100, 'square', 0.1, 0.2);
+                setTimeout(() => playTone(150, 'sawtooth', 0.1, 0.15), 50);
+                break;
+            case 'check':
+                // Alert ping
+                playTone(800, 'sine', 0.3, 0.1);
+                break;
+            case 'error':
+                // Low buzz
+                playTone(100, 'sawtooth', 0.3, 0.2);
+                break;
+            case 'success':
+                // Happy major arpeggio
+                playTone(440, 'sine', 0.2, 0.1); // A4
+                setTimeout(() => playTone(554, 'sine', 0.2, 0.1), 100); // C#5
+                setTimeout(() => playTone(659, 'sine', 0.4, 0.1), 200); // E5
+                break;
+        }
+    }
+
+    let engine = null;
+    let canvas = document.getElementById('chess-board');
+    let ctx = canvas.getContext('2d');
+    
+    // Initialize margin
+    let gameState = {
+        boardSize: 0,
+        squareSize: 0,
+        margin: 0,
+        flipped: false, 
+        draggedPiece: null, 
+        selectedSquare: null, 
+        validMoves: [], 
+        lastMove: null, 
+        isHumanTurn: true,
+        // Lesson State
+        activeLesson: null,
+        currentStepIndex: 0,
+        lessonComplete: false,
+        currentArrows: [] // Add arrow state
+    };
+
+    // Lesson Data Structure
+    // (Imported from js/lessonData.js)
+
+
+    // Fix for Swallow's Tail setup
+    lessonData.endgames[10].setupFen = "4k3/3r1r2/8/4Q3/8/8/8/7K w - - 0 1";
+    lessonData.endgames[10].moves = [{ from: "e5", to: "e8", text: "Wait, K can take Q if unsupported. Let's support it or move Q." }];
+    // Re-doing Swallow's Tail properly: K at e5. Rooks d6, f6. White Queen c5.
+    lessonData.endgames[10] = {
+        id: 'swallow_tail_mate',
+        title: "11. Swallow's Tail Mate",
+        description: "The King is trapped by his own pieces diagonally behind him.",
+        setupFen: "8/8/3r1r2/4k3/2Q5/8/8/7K w - - 0 1", 
+        moves: [{ from: "c4", to: "e4", text: "Deliver checkmate with the Queen!" }] 
+    };
+    function algToIdx(alg) {
+        const file = alg.charCodeAt(0) - 'a'.charCodeAt(0);
+        const rank = parseInt(alg[1]) - 1; // 0-based rank (0=Rank1, 7=Rank8)
+        // Our engine index logic: 
+        // In my logic earlier: rank 7 is bottom visually.
+        // Wait, index = rank * 8 + file.
+        // Where Rank 1 is index 0-7. Rank 8 is 56-63.
+        return rank * 8 + file;
+    }
+
+    function idxToAlg(idx) {
+        const rank = Math.floor(idx / 8);
+        const file = idx % 8;
+        const fileChar = String.fromCharCode('a'.charCodeAt(0) + file);
+        return `${fileChar}${rank + 1}`;
+    }
+
+    // Assets
+    const pieces = {};
+    const pieceChars = ['p', 'r', 'n', 'b', 'q', 'k'];
+    const colors = ['w', 'b'];
+
+    // SVG Paths for pieces (standard chess vectors)
+    // Simplified paths for demonstration
+    // In a real app, I'd fetch these or embed full SVG data.
+    // I will use unicode characters for now but draw them nicely, or better, draw paths.
+    // Actually, drawing text unicode chess pieces is easiest and looks surprisingly good with right font.
+    // But user asked for "realistic" which usually implies images/vectors.
+    // Let's try to draw simple vector shapes if possible, or fallback to nice text rendering.
+    // Text rendering is very robust. Let's start with High Quality Text Rendering of unicode pieces.
+    // Unicode chess pieces: ♔♕♖♗♘♙ ♚♛♜♝♞♟
+    
+    const pieceUnicode = {
+        'w': { 'k': '♔', 'q': '♕', 'r': '♖', 'b': '♗', 'n': '♘', 'p': '♙' },
+        'b': { 'k': '♚', 'q': '♛', 'r': '♜', 'b': '♝', 'n': '♞', 'p': '♟' }
+    };
+
+    async function run() {
+        try {
+            await init();
+            
+            engine = new ChessEngine();
+            
+            resizeCanvas();
+            window.addEventListener('resize', resizeCanvas);
+            
+            // Input events
+            canvas.addEventListener('mousedown', handleMouseDown);
+            canvas.addEventListener('mousemove', handleMouseMove);
+            window.addEventListener('mouseup', handleMouseUp);
+            
+        // UI events
+        document.getElementById('btn-new-game').addEventListener('click', newGame);
+        document.getElementById('btn-undo').addEventListener('click', undoMove);
+        document.getElementById('difficulty').addEventListener('change', (e) => {
+            engine.set_difficulty(parseInt(e.target.value));
+        });
+        
+        // Start audio context on first interaction
+        document.body.addEventListener('click', () => {
+             if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+             }
+        }, { once: true });
+
+        // Mode Switching
+        document.getElementById('mode').addEventListener('change', (e) => {
+            const mode = e.target.value;
+            const lessonControls = document.getElementById('lesson-controls');
+            const standardControls = document.getElementById('standard-controls');
+            const lessonDialog = document.getElementById('lesson-dialog');
+
+            if (mode === 'lesson') {
+                lessonControls.style.display = 'block';
+                standardControls.style.display = 'none';
+                populateLessonList();
+                // Don't start a lesson immediately, wait for selection
+            } else {
+                lessonControls.style.display = 'none';
+                standardControls.style.display = 'block';
+                lessonDialog.classList.add('hidden');
+                gameState.activeLesson = null;
+                newGame(); // Reset board for normal play
+            }
+        });
+
+        // Lesson Category Switching
+        document.getElementById('lesson-category').addEventListener('change', () => {
+             populateLessonList();
+        });
+
+        document.getElementById('btn-restart-lesson').addEventListener('click', () => {
+            if (gameState.activeLesson) {
+                // Restart current lesson
+                startLesson(gameState.activeLesson.id, document.getElementById('lesson-category').value);
+            }
+        });
+
+        document.getElementById('btn-next-step').addEventListener('click', () => {
+             // For user to proceed after reading
+             // Usually we wait for user to make the move, or if it's AI turn, we proceed.
+             // If we want "Next Step" to auto-play:
+             advanceLesson();
+        });
+
+        // Lesson Dialog Drag Logic
+        const lessonDialog = document.getElementById('lesson-dialog');
+        const lessonHeader = document.querySelector('#lesson-dialog h3');
+        let isDraggingDialog = false;
+        let dragOffsetX = 0;
+        let dragOffsetY = 0;
+
+        lessonHeader.addEventListener('mousedown', (e) => {
+            isDraggingDialog = true;
+            const rect = lessonDialog.getBoundingClientRect();
+            dragOffsetX = e.clientX - rect.left;
+            dragOffsetY = e.clientY - rect.top;
+            
+            // Disable transition during drag for responsiveness
+            lessonDialog.style.transition = 'none';
+            // Remove transform centering if we start dragging to allow absolute positioning
+            // We need to convert current computed position to absolute left/top
+            lessonDialog.style.transform = 'none';
+            lessonDialog.style.left = rect.left + 'px';
+            lessonDialog.style.top = rect.top + 'px';
+            lessonDialog.style.bottom = 'auto'; // Clear bottom constraint
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            if (isDraggingDialog) {
+                const x = e.clientX - dragOffsetX;
+                const y = e.clientY - dragOffsetY;
+                lessonDialog.style.left = x + 'px';
+                lessonDialog.style.top = y + 'px';
+            }
+        });
+
+        window.addEventListener('mouseup', () => {
+            if (isDraggingDialog) {
+                isDraggingDialog = false;
+                // Re-enable transition for fade effects later
+                lessonDialog.style.transition = 'all 0.3s ease';
+            }
+        });
+
+        // Menu Toggle Logic
+            const overlay = document.getElementById('ui-overlay');
+            const btnToggle = document.getElementById('btn-toggle-menu');
+            const btnClose = document.getElementById('btn-close-menu');
+
+            btnToggle.addEventListener('click', () => {
+                overlay.classList.remove('hidden');
+                btnToggle.style.opacity = '0'; // Hide toggle button when menu is open
+            });
+
+            btnClose.addEventListener('click', () => {
+                overlay.classList.add('hidden');
+                btnToggle.style.opacity = '1';
+            });
+
+            // Initially hide toggle button because menu is open by default
+            btnToggle.style.opacity = '0';
+            
+            updateStatus();
+            requestAnimationFrame(gameLoop);
+            console.log("Game initialized successfully");
+        } catch (e) {
+            console.error("Failed to start game:", e);
+            alert("Failed to start game: " + e.message);
+        }
+    }
+
+    function populateLessonList() {
+        const container = document.getElementById('lesson-list');
+        const category = document.getElementById('lesson-category').value;
+        container.innerHTML = '';
+        
+        const lessons = lessonData[category] || [];
+        
+        lessons.forEach(lesson => {
+            const btn = document.createElement('button');
+            btn.className = 'lesson-btn';
+            btn.innerText = lesson.title;
+            btn.onclick = () => startLesson(lesson.id, category);
+            container.appendChild(btn);
+        });
+    }
+
+    function startLesson(lessonId, category) {
+        const lessons = lessonData[category];
+        const lesson = lessons.find(l => l.id === lessonId);
+        if (!lesson) return;
+
+        // Reset game to clean state or specific FEN
+        if (lesson.setupFen) {
+             const loaded = engine.load_fen(lesson.setupFen);
+             if (!loaded) {
+                 console.error("Failed to load FEN:", lesson.setupFen);
+                 engine.reset(); // Fallback
+             }
+        } else {
+             engine.reset();
+        }
+
+        gameState.selectedSquare = null;
+        gameState.validMoves = [];
+        gameState.lastMove = null;
+        gameState.draggedPiece = null;
+        gameState.activeLesson = lesson;
+        gameState.currentStepIndex = -1; // Not started
+        gameState.lessonComplete = false;
+        gameState.currentArrows = []; // Reset arrows
+
+        document.getElementById('ui-overlay').classList.add('hidden'); // Auto hide menu
+        document.getElementById('btn-toggle-menu').style.opacity = '1';
+
+        // Show dialog
+        const dialog = document.getElementById('lesson-dialog');
+        dialog.classList.remove('hidden');
+        
+        // Reset dialog position to bottom center default on new lesson start
+        dialog.style.left = '50%';
+        dialog.style.bottom = '20px';
+        dialog.style.top = 'auto';
+        dialog.style.transform = 'translateX(-50%)';
+        
+        advanceLesson();
+    }
+
+    function advanceLesson() {
+        if (!gameState.activeLesson) return;
+
+        gameState.currentStepIndex++;
+        const step = gameState.activeLesson.moves[gameState.currentStepIndex];
+        
+        const dialogTitle = document.getElementById('lesson-title');
+        const dialogText = document.getElementById('lesson-text');
+        const nextBtn = document.getElementById('btn-next-step');
+
+        if (!step) {
+            // Lesson finished
+            dialogTitle.innerText = "Lesson Complete: " + gameState.activeLesson.title;
+            playSound('success'); // Success sound
+            
+            let finishText = "You have completed this lesson.";
+            
+            // Add Strategy/Plans info if available (Openings)
+            if (gameState.activeLesson.strategy) {
+                finishText += "\n\n" + "STRATEGY: " + gameState.activeLesson.strategy;
+            }
+            if (gameState.activeLesson.plans) {
+                finishText += "\n\n" + "FUTURE PLANS: " + gameState.activeLesson.plans;
+            }
+            
+            // Replace newlines with <br> for HTML rendering if we were using innerHTML, 
+            // but innerText handles newlines visually in 'white-space: pre-wrap' style usually.
+            // Let's ensure the dialog text supports multiline.
+            document.getElementById('lesson-text').style.whiteSpace = "pre-wrap";
+            document.getElementById('lesson-text').style.textAlign = "left"; // Readability
+
+            dialogText.innerText = finishText;
+            
+            nextBtn.innerText = "Close & Play";
+            nextBtn.style.display = 'inline-block';
+            nextBtn.onclick = () => {
+                 document.getElementById('lesson-dialog').classList.add('hidden');
+                 document.getElementById('ui-overlay').classList.remove('hidden');
+                 document.getElementById('btn-toggle-menu').style.opacity = '0';
+                 gameState.activeLesson = null;
+                 gameState.currentArrows = []; // Clear arrows
+
+                 // Transition to HVC to continue playing
+                 const modeSelect = document.getElementById('mode');
+                 modeSelect.value = 'hvc';
+                 
+                 // Update UI manually to avoid triggering 'change' listener which resets game
+                 document.getElementById('lesson-controls').style.display = 'none';
+                 document.getElementById('standard-controls').style.display = 'block';
+
+                 // If it's the computer's turn, trigger it
+                 if (engine.get_turn() === 'black' && !engine.is_game_over()) {
+                      gameState.isHumanTurn = false;
+                      setTimeout(() => {
+                           engine.make_ai_move();
+                           playSound('move');
+                           if (engine.in_check()) {
+                                setTimeout(() => playSound('check'), 200);
+                           }
+                           gameState.isHumanTurn = true;
+                           updateStatus();
+                      }, 500);
+                 }
+            };
+            gameState.lessonComplete = true;
+            return;
+        }
+
+        dialogTitle.innerText = gameState.activeLesson.title + ": Move " + (Math.floor(gameState.currentStepIndex/2) + 1);
+        dialogText.innerText = step.text;
+        
+        // Update arrows if present
+        if (step.arrows) {
+            gameState.currentArrows = step.arrows;
+        } else {
+            gameState.currentArrows = [];
+        }
+        
+        // Check whose turn it is
+        // Even steps (0, 2...) are White (User). Odd steps (1, 3...) are Black (Computer).
+        const isUserTurn = (gameState.currentStepIndex % 2 === 0);
+
+        if (isUserTurn) {
+            nextBtn.style.display = 'none'; // User must move
+            dialogText.innerText += "\n\n(Make the move on the board to continue)";
+            
+            // Highlight hint
+            const fromIdx = algToIdx(step.from);
+            const toIdx = algToIdx(step.to);
+            gameState.lessonHint = { from: fromIdx, to: toIdx };
+
+        } else {
+            // Computer Turn
+            nextBtn.style.display = 'none'; // Hide button, auto-advance after move
+            
+            // Auto-execute the computer's move
+            const fromIdx = algToIdx(step.from);
+            const toIdx = algToIdx(step.to);
+            
+            // Small delay for natural feel
+            setTimeout(() => {
+                engine.make_move(fromIdx, toIdx, null);
+                playSound('move'); // AI move sound
+                if (engine.in_check()) {
+                     setTimeout(() => playSound('check'), 200);
+                }
+                gameState.lastMove = { from: fromIdx, to: toIdx };
+                updateStatus();
+                // Recursively call to set up the next user step
+                advanceLesson();
+            }, 1000);
+        }
+    }
+
+    function newGame() {
+        engine.reset();
+        gameState.selectedSquare = null;
+        gameState.validMoves = [];
+        gameState.lastMove = null;
+        gameState.draggedPiece = null;
+        updateStatus();
+    }
+
+    function undoMove() {
+        if (engine.undo()) {
+            // If playing vs computer, undo again to revert computer's move
+            let mode = document.getElementById('mode').value;
+            if (mode === 'hvc') {
+                engine.undo();
+            }
+        }
+        gameState.selectedSquare = null;
+        gameState.validMoves = [];
+        gameState.lastMove = null; // Ideally track history in JS too, but acceptable
+        updateStatus();
+    }
+
+    function resizeCanvas() {
+        // Make canvas square and large, but fitting in screen
+        const size = Math.min(window.innerWidth, window.innerHeight) * 0.95;
+        canvas.width = size;
+        canvas.height = size;
+        
+        // Define margin for coordinates (2.5% of size)
+        gameState.margin = size * 0.025;
+        
+        gameState.boardSize = size - (gameState.margin * 2);
+        gameState.squareSize = gameState.boardSize / 8;
+        
+        // Force redraw
+        draw();
+    }
+
+    function getSquareFromCoords(x, y) {
+        const rect = canvas.getBoundingClientRect();
+        const scaleX = canvas.width / rect.width;
+        const scaleY = canvas.height / rect.height;
+        
+        const canvasX = (x - rect.left) * scaleX;
+        const canvasY = (y - rect.top) * scaleY;
+        
+        // Adjust for margin
+        const boardX = canvasX - gameState.margin;
+        const boardY = canvasY - gameState.margin;
+
+        if (boardX < 0 || boardX >= gameState.boardSize || boardY < 0 || boardY >= gameState.boardSize) return null;
+        
+        const c = Math.floor(boardX / gameState.squareSize);
+        const r = Math.floor(boardY / gameState.squareSize); // 0 at top
+        
+        // Rank 7 is bottom visually if we draw 0 at top (standard array)
+        // FEN is Rank 8 first (index 0 for rank 8).
+        // Standard FEN: rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1
+        // So Row 0 is Rank 8. Row 7 is Rank 1.
+        
+        if (c < 0 || c > 7 || r < 0 || r > 7) return null;
+        return { r, c };
+    }
+
+    function getFenBoard() {
+        // Fen string: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+        // We only care about the first part for drawing
+        return engine.get_fen().split(' ')[0];
+    }
+
+    function getPieceAt(r, c) {
+        // Parse FEN locally to find piece
+        // This is inefficient to do every frame, but fine for 60fps on modern machines for 64 squares.
+        // Optimization: Cache board state in JS and update only on moves.
+        const rows = getFenBoard().split('/');
+        const rowStr = rows[r];
+        let colIdx = 0;
+        for (let char of rowStr) {
+            if (/\d/.test(char)) {
+                colIdx += parseInt(char);
+            } else {
+                if (colIdx === c) {
+                    const color = (char === char.toUpperCase()) ? 'w' : 'b';
+                    return { type: char.toLowerCase(), color: color, char: char };
+                }
+                colIdx++;
+            }
+        }
+        return null;
+    }
+
+    function handleMouseDown(e) {
+        if (!gameState.isHumanTurn && document.getElementById('mode').value === 'hvc') return;
+
+        const sq = getSquareFromCoords(e.clientX, e.clientY);
+        if (!sq) return;
+        
+        // Use board-relative coordinates if we can, but logic below relies on re-calculating indices
+        // sq.r and sq.c are 0-7 based on board area.
+        
+        const piece = getPieceAt(sq.r, sq.c);
+        
+        // Check if it's our turn's piece
+        const turn = engine.get_turn(); // "white" or "black"
+        if (piece && ((turn === 'white' && piece.color === 'w') || (turn === 'black' && piece.color === 'b'))) {
+            gameState.draggedPiece = {
+                ...piece,
+                r: sq.r,
+                c: sq.c,
+                x: e.clientX,
+                y: e.clientY
+            };
+            gameState.selectedSquare = sq;
+            
+            // Get legal moves
+            // Calculate index: standard chess crate Square index logic
+            // Rank 1 is index 0-7? 
+            // In `chess` crate: Square::make_square(Rank::First, File::A) is 0.
+            // Our Row 7 is Rank 1. Row 0 is Rank 8.
+            // So: rank = 7 - r. file = c.
+            // index = rank * 8 + file.
+            const rank = 7 - sq.r;
+            const file = sq.c;
+            const idx = rank * 8 + file;
+            
+            const moves = engine.get_legal_moves_for_square(idx); 
+            // moves is array of indices
+            gameState.validMoves = Array.from(moves);
+        }
+    }
+
+    function handleMouseMove(e) {
+        if (gameState.draggedPiece) {
+            gameState.draggedPiece.x = e.clientX;
+            gameState.draggedPiece.y = e.clientY;
+        }
+    }
+
+    function handleMouseUp(e) {
+        if (!gameState.draggedPiece) return;
+
+        const sq = getSquareFromCoords(e.clientX, e.clientY);
+        
+        if (sq) {
+            // Attempt move
+            const fromRank = 7 - gameState.draggedPiece.r;
+            const fromFile = gameState.draggedPiece.c;
+            const fromIdx = fromRank * 8 + fromFile;
+
+            const toRank = 7 - sq.r;
+            const toFile = sq.c;
+            const toIdx = toRank * 8 + toFile;
+
+            // Check if valid first (optimization)
+            if (gameState.validMoves.includes(toIdx)) {
+                // Lesson Check
+                if (gameState.activeLesson && !gameState.lessonComplete) {
+                     const step = gameState.activeLesson.moves[gameState.currentStepIndex];
+                     // Verify this is the correct move
+                     // step.from/to are algebraic string e.g. "e2"
+                     const requiredFrom = algToIdx(step.from);
+                     const requiredTo = algToIdx(step.to);
+                     
+                     if (fromIdx !== requiredFrom || toIdx !== requiredTo) {
+                         const dialogText = document.getElementById('lesson-text');
+                         const originalText = dialogText.innerText;
+                         
+                         // Flash error message in the lesson dialog
+                         dialogText.innerText = "Incorrect move! Try " + step.from + " to " + step.to;
+                         dialogText.style.color = "#ff6b6b"; // Red error color
+                         dialogText.style.fontWeight = "bold";
+                         playSound('error'); // Error sound
+
+                         setTimeout(() => {
+                            dialogText.innerText = originalText;
+                            dialogText.style.color = "white"; // Reset color
+                            dialogText.style.fontWeight = "normal";
+                         }, 2000);
+
+                         gameState.draggedPiece = null;
+                         gameState.selectedSquare = null;
+                         gameState.validMoves = [];
+                         return; // Block wrong moves in lesson
+                     }
+                }
+
+                // If pawn reaching last rank, promotion?
+                // Auto promote to Queen for now (as handled in Rust)
+                
+                const success = engine.make_move(fromIdx, toIdx, null);
+                if (success) {
+                    // Check for capture logic (basic check by seeing if destination had a piece or based on game state change)
+                    // But we don't have easy access to what was there unless we checked before.
+                    // For simplicity, play move sound. If we want capture sound, we need to know if we captured.
+                    // We can check if `getPieceAt` (local JS check) at `toIdx` was not null BEFORE the move.
+                    // But we already moved.
+                    // Let's assume standard move sound for now.
+                    
+                    // Actually, we can check if a piece count changed, or we can just play a standard sound.
+                    // To be precise:
+                    // We can check engine state or just generic move sound.
+                    playSound('move');
+                    
+                    if (engine.in_check()) {
+                         setTimeout(() => playSound('check'), 200);
+                    }
+
+                    gameState.lastMove = { from: fromIdx, to: toIdx };
+                    updateStatus();
+                    
+                    if (gameState.activeLesson) {
+                         gameState.lessonHint = null; // Clear hint
+                         advanceLesson();
+                    }
+                    // If playing vs computer, trigger AI
+                    else {
+                        const mode = document.getElementById('mode').value;
+                        if (mode === 'hvc' && !engine.is_game_over()) {
+                            gameState.isHumanTurn = false;
+                            // Small delay for realism
+                            setTimeout(() => {
+                                engine.make_ai_move();
+                                playSound('move');
+                                if (engine.in_check()) {
+                                     setTimeout(() => playSound('check'), 200);
+                                }
+                                gameState.isHumanTurn = true;
+                                updateStatus();
+                            }, 500);
+                        }
+                    }
+                }
+            }
+        }
+
+        gameState.draggedPiece = null;
+        gameState.selectedSquare = null;
+        gameState.validMoves = [];
+    }
+
+    function updateStatus() {
+        const turn = engine.get_turn();
+        const over = engine.is_game_over();
+        const check = engine.in_check();
+        const statusEl = document.getElementById('status-text');
+        
+        if (over) {
+            statusEl.innerText = "Game Over! " + (check ? (turn === 'white' ? "Black wins!" : "White wins!") : "Stalemate");
+        } else {
+            let text = turn.charAt(0).toUpperCase() + turn.slice(1) + " to move";
+            if (check) text += " (CHECK!)";
+            statusEl.innerText = text;
+        }
+    }
+
+    function gameLoop() {
+        draw();
+        requestAnimationFrame(gameLoop);
+    }
+
+    // Draw Arrow Helper
+    function drawArrow(ctx, fromX, fromY, toX, toY, color, style) {
+        const headlen = 15; // length of head in pixels
+        const dx = toX - fromX;
+        const dy = toY - fromY;
+        const angle = Math.atan2(dy, dx);
+        
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.fillStyle = color;
+        ctx.lineWidth = 4;
+        
+        if (style === 'dashed') {
+            ctx.setLineDash([10, 5]);
+        }
+
+        // Draw line
+        ctx.beginPath();
+        ctx.moveTo(fromX, fromY);
+        ctx.lineTo(toX, toY);
+        ctx.stroke();
+
+        // Draw head
+        ctx.setLineDash([]); // Reset dash for head
+        ctx.beginPath();
+        ctx.moveTo(toX, toY);
+        ctx.lineTo(toX - headlen * Math.cos(angle - Math.PI / 6), toY - headlen * Math.sin(angle - Math.PI / 6));
+        ctx.lineTo(toX - headlen * Math.cos(angle + Math.PI / 6), toY - headlen * Math.sin(angle + Math.PI / 6));
+        ctx.closePath();
+        ctx.fill();
+        
+        ctx.restore();
+    }
+
+    function draw() {
+        // Clear
+        ctx.fillStyle = "#333";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        const margin = gameState.margin;
+        const sqSize = gameState.squareSize;
+
+        // Draw Coordinates
+        ctx.fillStyle = "#aaa";
+        ctx.font = `${margin * 0.7}px sans-serif`; // Increase font size relative to tighter margin
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+
+        // Files (a-h) at bottom and top
+        for (let i = 0; i < 8; i++) {
+            const char = String.fromCharCode('a'.charCodeAt(0) + i);
+            const x = margin + i * sqSize + sqSize / 2;
+            ctx.fillText(char, x, margin / 2); // Top
+            ctx.fillText(char, x, canvas.height - margin / 2); // Bottom
+        }
+
+        // Ranks (1-8) at left and right
+        for (let i = 0; i < 8; i++) {
+            const rank = 8 - i;
+            const y = margin + i * sqSize + sqSize / 2;
+            ctx.fillText(rank, margin / 2, y); // Left
+            ctx.fillText(rank, canvas.width - margin / 2, y); // Right
+        }
+
+        // Draw Board Area
+        ctx.save();
+        ctx.translate(margin, margin);
+
+        for (let r = 0; r < 8; r++) {
+            for (let c = 0; c < 8; c++) {
+                const isDark = (r + c) % 2 === 1;
+                // Wood Texture Simulation
+                // Light: #f0d9b5, Dark: #b58863 (Classic chess.com colors)
+                ctx.fillStyle = isDark ? "#b58863" : "#f0d9b5";
+                
+                // Highlight last move
+                if (gameState.lastMove) {
+                    // Convert index to r,c
+                    // idx = (7-r)*8 + c  => r = 7 - floor(idx/8), c = idx%8
+                    const fromR = 7 - Math.floor(gameState.lastMove.from / 8);
+                    const fromC = gameState.lastMove.from % 8;
+                    const toR = 7 - Math.floor(gameState.lastMove.to / 8);
+                    const toC = gameState.lastMove.to % 8;
+                    
+                    if ((r === fromR && c === fromC) || (r === toR && c === toC)) {
+                        ctx.fillStyle = isDark ? "#aaa23a" : "#cdd26a"; // Yellow-ish highlight
+                    }
+                }
+
+                // Highlight selected
+                if (gameState.selectedSquare && gameState.selectedSquare.r === r && gameState.selectedSquare.c === c) {
+                    ctx.fillStyle = "#7b6179"; // Purple highlight for source
+                }
+
+                ctx.fillRect(c * sqSize, r * sqSize, sqSize, sqSize);
+                
+                // Draw Lesson Hint (Source Square)
+                if (gameState.lessonHint) {
+                    const hFromR = 7 - Math.floor(gameState.lessonHint.from / 8);
+                    const hFromC = gameState.lessonHint.from % 8;
+                    const hToR = 7 - Math.floor(gameState.lessonHint.to / 8);
+                    const hToC = gameState.lessonHint.to % 8;
+
+                    if (r === hFromR && c === hFromC) {
+                        ctx.fillStyle = "rgba(74, 144, 226, 0.5)"; // Blue highlight for hint source
+                        ctx.fillRect(c * sqSize, r * sqSize, sqSize, sqSize);
+                        
+                        // Flashing effect
+                        if (Math.floor(Date.now() / 500) % 2 === 0) {
+                            ctx.strokeStyle = "#fff";
+                            ctx.lineWidth = 3;
+                            ctx.strokeRect(c * sqSize + 2, r * sqSize + 2, sqSize - 4, sqSize - 4);
+                        }
+                    }
+                    if (r === hToR && c === hToC) {
+                        ctx.fillStyle = "rgba(74, 144, 226, 0.3)"; // Lighter blue for hint dest
+                        ctx.fillRect(c * sqSize, r * sqSize, sqSize, sqSize);
+                        
+                        // Draw arrow or circle
+                        ctx.strokeStyle = "rgba(74, 144, 226, 0.8)";
+                        ctx.lineWidth = 4;
+                        ctx.beginPath();
+                        ctx.arc(c * sqSize + sqSize/2, r * sqSize + sqSize/2, sqSize * 0.3, 0, Math.PI * 2);
+                        ctx.stroke();
+                    }
+                }
+
+                // Draw Valid Move Hints
+                // Valid moves are indices. Convert to r,c
+                for (let moveIdx of gameState.validMoves) {
+                    const mr = 7 - Math.floor(moveIdx / 8);
+                    const mc = moveIdx % 8;
+                    if (mr === r && mc === c) {
+                        ctx.fillStyle = "rgba(0,0,0,0.2)";
+                        ctx.beginPath();
+                        ctx.arc(c * sqSize + sqSize/2, r * sqSize + sqSize/2, sqSize * 0.15, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                }
+            }
+        }
+
+        // Draw Lesson Arrows
+        if (gameState.currentArrows && gameState.currentArrows.length > 0) {
+            ctx.save();
+            ctx.translate(margin, margin);
+            
+            gameState.currentArrows.forEach(arrow => {
+                const fromIdx = algToIdx(arrow.from);
+                const toIdx = algToIdx(arrow.to);
+                
+                // Calculate board coords (r, c)
+                // idx = rank * 8 + file
+                // Our drawing r = 7 - rank
+                
+                const fR = 7 - Math.floor(fromIdx / 8);
+                const fC = fromIdx % 8;
+                const tR = 7 - Math.floor(toIdx / 8);
+                const tC = toIdx % 8;
+
+                const startX = fC * sqSize + sqSize / 2;
+                const startY = fR * sqSize + sqSize / 2;
+                const endX = tC * sqSize + sqSize / 2;
+                const endY = tR * sqSize + sqSize / 2;
+                
+                // Map color names to hex/rgba
+                let color = arrow.color || "red";
+                if (color === "red") color = "rgba(231, 76, 60, 0.8)";
+                if (color === "blue") color = "rgba(52, 152, 219, 0.8)";
+                if (color === "green") color = "rgba(46, 204, 113, 0.8)";
+                
+                drawArrow(ctx, startX, startY, endX, endY, color, arrow.style);
+            });
+            
+            ctx.restore();
+        }
+
+        // Draw Pieces
+        const rows = getFenBoard().split('/');
+        
+        ctx.font = `${sqSize * 0.8}px serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+
+        for (let r = 0; r < 8; r++) {
+            let colIdx = 0;
+            for (let char of rows[r]) {
+                if (/\d/.test(char)) {
+                    colIdx += parseInt(char);
+                } else {
+                    // If this piece is being dragged, skip drawing it here
+                    if (gameState.draggedPiece && gameState.draggedPiece.r === r && gameState.draggedPiece.c === colIdx) {
+                         colIdx++;
+                         continue;
+                    }
+
+                    const color = (char === char.toUpperCase()) ? 'w' : 'b';
+                    const type = char.toLowerCase();
+                    const unicodeChar = pieceUnicode[color][type];
+                    
+                    // Shadow for realism
+                    ctx.fillStyle = "rgba(0,0,0,0.3)";
+                    ctx.fillText(unicodeChar, colIdx * sqSize + sqSize/2 + 2, r * sqSize + sqSize/2 + 2);
+
+                    // Actual piece
+                    ctx.fillStyle = (color === 'w') ? "#fff" : "#000";
+                    // If white piece, add black outline for visibility
+                    if (color === 'w') {
+                        ctx.shadowColor="black";
+                        ctx.shadowBlur=2;
+                    } else {
+                        ctx.shadowBlur=0;
+                    }
+                    
+                    ctx.fillText(unicodeChar, colIdx * sqSize + sqSize/2, r * sqSize + sqSize/2);
+                    ctx.shadowBlur=0; // Reset
+
+                    colIdx++;
+                }
+            }
+        }
+
+        // Draw Lesson Arrows (On top of pieces)
+        if (gameState.currentArrows && gameState.currentArrows.length > 0) {
+            ctx.save();
+            ctx.translate(margin, margin);
+            
+            gameState.currentArrows.forEach(arrow => {
+                const fromIdx = algToIdx(arrow.from);
+                const toIdx = algToIdx(arrow.to);
+                
+                // Calculate board coords (r, c)
+                // idx = rank * 8 + file
+                // Our drawing r = 7 - rank
+                
+                const fR = 7 - Math.floor(fromIdx / 8);
+                const fC = fromIdx % 8;
+                const tR = 7 - Math.floor(toIdx / 8);
+                const tC = toIdx % 8;
+
+                const startX = fC * sqSize + sqSize / 2;
+                const startY = fR * sqSize + sqSize / 2;
+                const endX = tC * sqSize + sqSize / 2;
+                const endY = tR * sqSize + sqSize / 2;
+                
+                // Map color names to hex/rgba
+                let color = arrow.color || "red";
+                if (color === "red") color = "rgba(231, 76, 60, 0.8)";
+                if (color === "blue") color = "rgba(52, 152, 219, 0.8)";
+                if (color === "green") color = "rgba(46, 204, 113, 0.8)";
+                
+                drawArrow(ctx, startX, startY, endX, endY, color, arrow.style);
+            });
+            
+            ctx.restore();
+        }
+
+        // Restore context to draw dragged piece in global coords (minus margin offset not needed because we translate back?)
+        // Wait, dragged piece coords are absolute clientX/Y, converted to canvas coords.
+        // We need to be careful. The dragged piece drawing logic uses mx/my which are calculated from getBoundingClientRect.
+        // So those are relative to 0,0 of canvas.
+        // BUT we are currently translated by (margin, margin).
+        // So we should restore first.
+        ctx.restore();
+
+        // Draw Dragged Piece
+        if (gameState.draggedPiece) {
+            const dp = gameState.draggedPiece;
+            const rect = canvas.getBoundingClientRect();
+            
+            // Mouse coords relative to canvas
+            const scaleX = canvas.width / rect.width;
+            const scaleY = canvas.height / rect.height;
+            
+            const mx = (dp.x - rect.left) * scaleX;
+            const my = (dp.y - rect.top) * scaleY;
+            
+            const unicodeChar = pieceUnicode[dp.color][dp.type];
+            
+            ctx.font = `${sqSize * 0.9}px serif`; // Slightly larger when picked up
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            
+            ctx.fillStyle = "rgba(0,0,0,0.4)";
+            ctx.fillText(unicodeChar, mx + 5, my + 5);
+
+            ctx.fillStyle = (dp.color === 'w') ? "#fff" : "#000";
+            if (dp.color === 'w') {
+                ctx.shadowColor="black";
+                ctx.shadowBlur=5;
+            }
+            ctx.fillText(unicodeChar, mx, my);
+            ctx.shadowBlur=0;
+        }
+    }
+
+    run();
+</script>
+
+</body>
+</html>
